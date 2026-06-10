@@ -71,5 +71,5 @@ Saat siap upload:
 5. Taruh di balik **reverse proxy + HTTPS** (mis. `https://api.domainmu.com`, admin di `/admin`).
 6. Jalankan via `./start-all.sh` (atau systemd service).
 
-⚠️ Jangan commit/expose: `.env`, `accounts.txt`, `zenmux_bot.db*`.
+⚠️ Jangan commit/expose: `.env`, `accounts.txt`, dan dump database PostgreSQL.
 Kredensial admin disimpan sebagai hash scrypt di tabel `admin_users` (database).

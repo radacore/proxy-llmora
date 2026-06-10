@@ -16,7 +16,7 @@
 │   -> Chat completions│     │  │ :8000       │ /api/qris-callback│  │
 │                      │     │  │ (Flask)     └──────────────────┘  │
 │                      │     │  └────────────┘                      │
-│                      │     │  DB: zenmux_bot.db                   │
+│                      │     │  DB: PostgreSQL (DATABASE_URL)       │
 └──────────────────────┘     └──────────────────────────────────────┘
 
 Admin Panel (browser)       Telegram Bot

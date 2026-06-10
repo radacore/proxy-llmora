@@ -1,5 +1,5 @@
 """
-Database engine & session — SQLAlchemy async + SQLite.
+Database engine & session — SQLAlchemy async + PostgreSQL (asyncpg).
 """
 import logging
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession

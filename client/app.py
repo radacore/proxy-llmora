@@ -530,7 +530,7 @@ def login_google_visible(email: str = "", password: str = "", on_log=None,
                         name = c.get("name", "")
                         if "google.com" in domain and name in ("SID", "OSID", "SSID"):
                             log("Login web Google terdeteksi via Cookie! Menunggu 3 detik agar Chrome menyimpan data...")
-                            await asyncio.sleep(3) # Memberi waktu Chrome melakukan flush SQLite ke disk!
+                            await asyncio.sleep(3)  # Memberi waktu Chrome flush data profil ke disk
                             log("Selesai otomatis.")
                             return True
                 except Exception:

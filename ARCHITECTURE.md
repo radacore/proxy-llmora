@@ -44,14 +44,14 @@ graph TB
         BOT["bot.py<br/>Telegram Bot<br/>PTB polling"]
         WEBHOOK["webhook.py<br/>FastAPI :8080<br/>Admin + Payment + Auth"]
         MAIN["main.py<br/>Entry point<br/>Starts bot + webhook"]
-        DB[("zenmux_bot.db<br/>SQLite<br/>11 tabel")]
+        DB[("PostgreSQL<br/>llmora_dev<br/>11 tabel")]
         ACCOUNTS["accounts.txt<br/>Gmail credentials"]
         ADMIN_JSON["admin_auth.json<br/>admin_config.json"]
 
         MAIN -->|"spawn"| BOT
         MAIN -->|"spawn subprocess"| WEBHOOK
         BOT -->|"async session"| DB
-        WEBHOOK -->|"sync sqlite3 +<br/>async SQLAlchemy"| DB
+        WEBHOOK -->|"sync psycopg +<br/>async SQLAlchemy"| DB
         WEBHOOK -->|"read"| ADMIN_JSON
     end
 
@@ -221,7 +221,7 @@ sequenceDiagram
     autonumber
     participant App as app.py
     participant Webhook as webhook.py :8080
-    participant DB as SQLite
+    participant DB as PostgreSQL
 
     App->>App: User isi Username + License Key
     App->>App: HWID = SHA256(MAC)[:16]
@@ -952,7 +952,7 @@ flowchart TD
 | Browser automation | Playwright (Chrome persistent context) |
 | Desktop GUI | Flet (Flutter-based Python UI) |
 | Telegram bot | python-telegram-bot (PTB) v21 |
-| Database | SQLite via SQLAlchemy 2.0 (async + aiosqlite) |
+| Database | PostgreSQL via SQLAlchemy 2.0 (asyncpg + psycopg) |
 | Scheduling | APScheduler |
 | Payment | KlikQRIS API |
 
@@ -983,9 +983,7 @@ proxy ted/
 │       ├── config.py            # Env-based config
 │       ├── database.py          # Async SQLAlchemy engine
 │       ├── messages.py          # Bot message templates
-│       ├── admin_auth.json      # Admin credentials
 │       ├── admin_config.json    # Global settings
-│       └── zenmux_bot.db        # SQLite database
 └── docs/
     ├── FLOW_CLIENT.md           # Architecture docs
     └── TUTORIAL_UJI_COBA.md     # Testing guide

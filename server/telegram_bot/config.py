@@ -15,7 +15,6 @@ class Config:
         if x.strip().isdigit()
     ]
 
-    _DB_FILENAME: str = os.getenv("DB_FILENAME", "zenmux_bot.db")
     DATABASE_URL: str = os.getenv(
         "DATABASE_URL",
         "postgresql+asyncpg://localhost:5432/llmora_dev",

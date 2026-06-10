@@ -558,14 +558,7 @@ async def verify_payment(reference: str, db: AsyncSession) -> dict:
 _proxy_process: Optional[asyncio.subprocess.Process] = None
 
 
-def _db_path_from_url() -> str:
-    url = config.DATABASE_URL
-    if "///" in url:
-        return url.split("///", 1)[1]
-    return ""
-
-
-async def start_proxy(host: str = None, port: int = None) -> dict:
+async def start_proxy(host: Optional[str] = None, port: Optional[int] = None) -> dict:
     global _proxy_process
     host = host or config.PROXY_DEFAULT_HOST
     port = port or config.PROXY_DEFAULT_PORT
@@ -573,15 +566,12 @@ async def start_proxy(host: str = None, port: int = None) -> dict:
         return {"success": False, "error": "Proxy sudah berjalan"}
 
     try:
-        db_path = _db_path_from_url()
         proxy_args = [
             "python3", config.PROXY_SCRIPT_PATH,
             "--host", host,
             "--port", str(port),
             "--accounts", config.ACCOUNTS_FILE,
         ]
-        if db_path:
-            proxy_args.extend(["--db-path", db_path])
         _proxy_process = await asyncio.create_subprocess_exec(
             *proxy_args,
             stdout=asyncio.subprocess.PIPE,
