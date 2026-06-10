@@ -10,7 +10,7 @@ Dokumen ini memetakan cara kerja keseluruhan sistem LLMora (proxy LLM + Telegram
 graph TB
     subgraph CLIENT["CLIENT SIDE - Mesin User"]
         APP["app.py<br/>Flet Desktop GUI"]
-        PROXY["proxy.py<br/>FastAPI :8000<br/>OpenAI-compatible"]
+        PROXY["proxy.py -> shared/proxy.py<br/>FastAPI :8000<br/>OpenAI-compatible"]
         PROFILE["profile.json<br/>state aktivasi"]
         CHROME["chrome_profile/<br/>sesi Google persisten"]
         TOOLS["AI Tools<br/>Cline / Roo / OpenCode"]
@@ -139,6 +139,9 @@ flowchart TD
     L -->|ya| N["Proxy teruskan ke Zenmux + auto-login/renew cookie"]
     N --> O["Jawaban dikembalikan ke AI Tool"]
     O --> P["Proxy lapor token ke /api/proxy/usage"]
+    P --> Q{"Countdown paket habis?"}
+    Q -->|ya| R["app.py panggil PROXY_SERVER.stop()<br/>proxy lokal MATI (gating billing)"]
+    Q -->|belum| J
 ```
 
 ---
@@ -285,7 +288,7 @@ flowchart TD
     PROMO --> P4["POST /api/admin/promo-delete"]
 
     FUEL --> F1["GET /api/admin/fuel"]
-    FUEL --> F2["POST /api/admin/fuel-add"]
+    FUEL --> F2["POST /api/admin/fuel-add<br/>(password dienkripsi Fernet)"]
     FUEL --> F3["POST /api/admin/fuel-delete"]
 
     MODELS --> M1["GET /api/admin/models"]
@@ -348,29 +351,41 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    subgraph PAY["Pembayaran (anti-forge)"]
-        W1["POST /webhook/payment"] --> W2{"HMAC secret diset?"}
-        W2 -->|ya| W3["verifikasi signature"]
-        W2 -->|tidak| W4["lewati HMAC"]
-        W3 --> W5["KONFIRMASI BALIK ke gateway /qris/status"]
-        W4 --> W5
+    subgraph PAY["Pembayaran (anti-forge, FAIL-CLOSED)"]
+        W1["POST /webhook/payment"] --> W2{"KLIKQRIS_WEBHOOK_SECRET diset?"}
+        W2 -->|tidak| W0["DITOLAK (webhook secret not configured)"]
+        W2 -->|ya| W3["verifikasi HMAC-SHA256 atas canonical JSON<br/>(payload TANPA field signature, sort_keys)"]
+        W3 -->|invalid| W9["DITOLAK (invalid signature)"]
+        W3 -->|valid| W5["KONFIRMASI BALIK ke gateway /qris/status"]
         W5 --> W6{"gateway bilang PAID?"}
         W6 -->|tidak| W7["ditolak (status: ignored)"]
         W6 -->|ya| W8["tandai lunas + aktifkan order"]
     end
 
-    subgraph ADM["Admin auth"]
-        A1["password scrypt + salt"]
+    subgraph ADM["Admin auth (full-DB, tabel admin_users)"]
+        A1["password scrypt + salt (hash di DB)"]
         A2["session token TTL 12 jam"]
-        A3["legacy SHA-256 auto-upgrade"]
+        A3["legacy SHA-256 auto-upgrade ke scrypt"]
         A4["rate-limit login: 5 gagal/5mnt -> lockout 15mnt per IP"]
-        A5["catatan: WAJIB HTTPS reverse-proxy di produksi"]
+        A5["TIDAK ada admin default — seed dari ADMIN_EMAIL/ADMIN_PASSWORD .env<br/>hanya saat tabel kosong"]
+        A6["catatan: WAJIB HTTPS reverse-proxy di produksi"]
     end
 
-    subgraph PRX["Endpoint proxy"]
-        X1["X-Proxy-Secret (hmac.compare_digest)"]
+    subgraph PRX["Endpoint proxy (FAIL-CLOSED)"]
+        X1["X-Proxy-Secret (hmac.compare_digest)<br/>secret kosong = SEMUA request ditolak"]
         X2["/api/proxy/authorize + usage"]
         X1 --> X2
+    end
+
+    subgraph BOOT["Validasi startup webhook"]
+        S1["wajib diset di .env:<br/>PROXY_SHARED_SECRET, KLIKQRIS_WEBHOOK_SECRET, FUEL_ENC_KEY"]
+        S2["kosong salah satu -> SystemExit (server menolak start)"]
+        S1 --> S2
+    end
+
+    subgraph DATA["Data sensitif"]
+        D1["password fuel account: Fernet ciphertext (FUEL_ENC_KEY)"]
+        D2["/health proxy: tanpa email akun<br/>(hanya has_active_account boolean)"]
     end
 ```
 
