@@ -48,7 +48,7 @@ class Config:
     WEBHOOK_HOST: str = os.getenv("WEBHOOK_HOST", "0.0.0.0")
 
     # Admin (panel web /api/admin) — kredensial awal WAJIB dari .env, tanpa default.
-    # Dipakai _load_admin_auth() saat admin_auth.json belum ada.
+    # Dipakai _ensure_admin_seed() untuk seed baris pertama tabel admin_users.
     ADMIN_EMAIL: str = os.getenv("ADMIN_EMAIL", "")
     ADMIN_PASSWORD: str = os.getenv("ADMIN_PASSWORD", "")
 

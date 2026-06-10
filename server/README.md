@@ -13,7 +13,6 @@ server/
    ├─ main.py bot.py webhook.py services.py models.py database.py config.py messages.py
    ├─ requirements.txt
    ├─ .env / .env.example         # konfigurasi (⚠️ .env rahasia)
-   ├─ admin_auth.json             # hash password admin (auto-generate)
    ├─ admin_config.json           # rate limit global
    └─ zenmux_bot.db*              # database runtime
 ```
@@ -71,4 +70,5 @@ Saat siap upload:
 5. Taruh di balik **reverse proxy + HTTPS** (mis. `https://api.domainmu.com`, admin di `/admin`).
 6. Jalankan via `./start-all.sh` (atau systemd service).
 
-⚠️ Jangan commit/expose: `.env`, `admin_auth.json`, `accounts.txt`, `zenmux_bot.db*`.
+⚠️ Jangan commit/expose: `.env`, `accounts.txt`, `zenmux_bot.db*`.
+Kredensial admin disimpan sebagai hash scrypt di tabel `admin_users` (database).

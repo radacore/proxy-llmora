@@ -47,14 +47,14 @@ class SessionExpiryTest(unittest.TestCase):
         webhook._admin_sessions.clear()
 
     def test_new_session_valid(self):
-        token = webhook._new_admin_session()
+        token = webhook._new_admin_session("admin@example.com")
         self.assertTrue(webhook._admin_session_valid(token))
 
     def test_unknown_token_invalid(self):
         self.assertFalse(webhook._admin_session_valid("tidak-ada"))
 
     def test_expired_token_invalid_dan_dihapus(self):
-        token = webhook._new_admin_session()
+        token = webhook._new_admin_session("admin@example.com")
         webhook._admin_sessions[token] = time.time() - 1
         self.assertFalse(webhook._admin_session_valid(token))
         self.assertNotIn(token, webhook._admin_sessions)

@@ -332,7 +332,6 @@ async def api_activate(req: Request):
 #  ADMIN AUTH — email/password login + session tokens
 # ══════════════════════════════════════════════════════════════════
 
-_ADMIN_AUTH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin_auth.json")
 _ADMIN_SESSION_TTL = 12 * 3600
 _LOGIN_RATE_WINDOW = 300
 _LOGIN_RATE_MAX_FAILURES = 5
@@ -482,30 +481,6 @@ def _update_admin_password(email: str, new_hash: str) -> None:
             text("UPDATE admin_users SET password_hash=:password_hash WHERE email=:email"),
             {"password_hash": new_hash, "email": email},
         )
-
-
-def _load_admin_auth() -> dict:
-    if os.path.exists(_ADMIN_AUTH_FILE):
-        with open(_ADMIN_AUTH_FILE) as f:
-            return json.load(f)
-    if not config.ADMIN_EMAIL or not config.ADMIN_PASSWORD:
-        raise RuntimeError(
-            "ADMIN_EMAIL/ADMIN_PASSWORD belum diset di .env dan admin_auth.json "
-            "belum ada; tidak bisa bootstrap kredensial admin (fail-closed)."
-        )
-    # Bootstrap awal: ambil kredensial dari .env (config), bukan hardcode.
-    data = {
-        "email": config.ADMIN_EMAIL,
-        "password_hash": _hash_password(config.ADMIN_PASSWORD),
-    }
-    with open(_ADMIN_AUTH_FILE, "w") as f:
-        json.dump(data, f)
-    return data
-
-
-def _save_admin_auth(data: dict) -> None:
-    with open(_ADMIN_AUTH_FILE, "w") as f:
-        json.dump(data, f)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -2312,9 +2287,17 @@ def _validate_required_secrets() -> None:
         )
 
 
+def _ensure_admin_table() -> None:
+    from database import Base
+    import models  # noqa: F401 — registrasi semua model ke Base.metadata
+    Base.metadata.create_all(_sync_engine)
+
+
 def run_webhook():
     import uvicorn
     _validate_required_secrets()
+    _ensure_admin_table()
+    _ensure_admin_seed()
     # Produksi: panel admin di 0.0.0.0:8080 wajib di belakang HTTPS reverse-proxy.
     uvicorn.run(app, host=config.WEBHOOK_HOST, port=config.PAYMENT_WEBHOOK_PORT, log_level="info")
 
