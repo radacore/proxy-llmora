@@ -1,0 +1,39 @@
+# ── Python ───────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ── OS / editor ──────────────────────────────────────────
+.DS_Store
+*.swp
+
+# ── Rahasia (JANGAN commit) ──────────────────────────────
+.env
+server/telegram_bot/.env
+server/telegram_bot/admin_auth.json
+server/telegram_bot/admin_config.json
+server/accounts.txt
+accounts.txt
+
+# ── Konfigurasi client lokal ─────────────────────────────
+client/config.json
+
+# ── State / runtime ──────────────────────────────────────
+client/profile.json
+profile.json
+*.session
+chrome_profile/
+.DS_Store
+.sisyphus/
+.commandcode/
+
+# ── Database (runtime) ───────────────────────────────────
+*.db
+*.db-shm
+*.db-wal
+
+# ── Backup ───────────────────────────────────────────────
+*.bak.*
+*.removed.*

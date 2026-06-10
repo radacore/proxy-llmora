@@ -1,0 +1,4 @@
+{
+  "_comment": "Salin file ini menjadi config.json di samping app.py / admin_app.py (atau di samping executable hasil build) untuk mengarahkan aplikasi ke server VPS TANPA rebuild. Prioritas: env LLMORA_SERVER_URL > config.json > default bake-in.",
+  "server_url": "https://api.domainmu.com"
+}

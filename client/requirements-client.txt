@@ -1,0 +1,10 @@
+# Dependensi aplikasi CLIENT desktop LLMora (app.py + proxy.py lokal).
+# Pasang:
+#   pip install -r requirements-client.txt
+#   python -m playwright install chromium   # unduh browser (sekali saja)
+
+flet>=0.85
+playwright>=1.40
+fastapi>=0.110
+uvicorn>=0.27
+httpx>=0.27
