@@ -728,7 +728,8 @@ async def add_fuel_account(email: str, password: str, db: AsyncSession) -> dict:
     existing = await db.execute(select(FuelAccount).where(FuelAccount.email == email))
     if existing.scalar_one_or_none():
         return {"success": False, "reason": "Email sudah terdaftar"}
-    account = FuelAccount(email=email, password=password)
+    from crypto_util import encrypt_secret
+    account = FuelAccount(email=email, password=encrypt_secret(password))
     db.add(account)
     await db.commit()
     return {"success": True, "account": account}

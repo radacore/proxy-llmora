@@ -176,7 +176,7 @@ class FuelAccount(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(256), unique=True, nullable=False)
-    password: Mapped[str] = mapped_column(String(512), nullable=False)  # encrypted
+    password: Mapped[str] = mapped_column(String(512), nullable=False)  # Fernet ciphertext (crypto_util.encrypt_secret)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_quota_check: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     quota_remaining: Mapped[Optional[str]] = mapped_column(String(64), default="unknown")

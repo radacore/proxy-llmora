@@ -602,8 +602,8 @@ async def admin_users(req: Request):
                     "(SELECT COUNT(*) FROM boosters b WHERE b.user_id=u.id AND b.status='active' "
                     "  AND (b.expires_at IS NULL OR b.expires_at>now())) AS booster_active, "
                     "(SELECT COALESCE(SUM(s.total_tokens),0) FROM usage_sessions s WHERE s.user_id=u.id) AS total_tokens, "
-                    "(SELECT s.duration_limit_seconds FROM usage_sessions s WHERE s.user_id=u.id AND s.is_active=1 ORDER BY s.id DESC LIMIT 1) AS sess_dur, "
-                    "(SELECT CAST(EXTRACT(EPOCH FROM (now() - s.started_at)) AS INTEGER) FROM usage_sessions s WHERE s.user_id=u.id AND s.is_active=1 ORDER BY s.id DESC LIMIT 1) AS sess_elapsed "
+                    "(SELECT s.duration_limit_seconds FROM usage_sessions s WHERE s.user_id=u.id AND s.is_active=true ORDER BY s.id DESC LIMIT 1) AS sess_dur, "
+                    "(SELECT CAST(EXTRACT(EPOCH FROM (now() - s.started_at)) AS INTEGER) FROM usage_sessions s WHERE s.user_id=u.id AND s.is_active=true ORDER BY s.id DESC LIMIT 1) AS sess_elapsed "
                     "FROM users u ORDER BY u.id"
                 )
             ).fetchall()
@@ -703,17 +703,17 @@ async def admin_dashboard(req: Request):
         with engine.connect() as conn:
             total_users = conn.execute(text("SELECT COUNT(*) FROM users")).scalar() or 0
             active_licenses = conn.execute(
-                text("SELECT COUNT(*) FROM users WHERE license_is_active = 1")
+                text("SELECT COUNT(*) FROM users WHERE license_is_active = true")
             ).scalar() or 0
             total_devices = conn.execute(
                 text("SELECT COUNT(*) FROM devices")
             ).scalar() or 0
             active_sessions = conn.execute(
-                text("SELECT COUNT(*) FROM usage_sessions WHERE is_active = 1")
+                text("SELECT COUNT(*) FROM usage_sessions WHERE is_active = true")
             ).scalar() or 0
             minutes_total = conn.execute(
                 text("SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (now() - started_at)) / 60), 0) "
-                     "FROM usage_sessions WHERE is_active = 1")
+                     "FROM usage_sessions WHERE is_active = true")
             ).scalar() or 0
 
             recent = conn.execute(
@@ -730,16 +730,17 @@ async def admin_dashboard(req: Request):
                      "COALESCE(SUM(s.prompt_tokens),0) as total_prompt, "
                      "COALESCE(SUM(s.completion_tokens),0) as total_completion "
                      "FROM usage_sessions s LEFT JOIN users u ON u.id = s.user_id "
-                     "GROUP BY s.user_id ORDER BY total_tokens DESC LIMIT 5")
+                     "GROUP BY s.user_id, u.telegram_username ORDER BY total_tokens DESC LIMIT 5")
             ).fetchall()
 
         proxy_info = {"status": "offline", "has_cookies": False, "total_accounts": 0}
         try:
-            import urllib.request
+            import httpx
             _proxy_health = f"http://{config.PROXY_DEFAULT_HOST}:{config.PROXY_DEFAULT_PORT}/health"
-            resp = urllib.request.urlopen(_proxy_health, timeout=3)
-            if resp.status == 200:
-                proxy_info = json.loads(resp.read())
+            async with httpx.AsyncClient(timeout=3) as _hc:
+                resp = await _hc.get(_proxy_health)
+            if resp.status_code == 200:
+                proxy_info = resp.json()
                 proxy_info["status"] = "ok"
         except Exception:
             pass
@@ -796,13 +797,13 @@ async def admin_stats(req: Request):
         with engine.connect() as conn:
             total_users = conn.execute(text("SELECT COUNT(*) FROM users")).scalar() or 0
             active_licenses = conn.execute(
-                text("SELECT COUNT(*) FROM users WHERE license_is_active = 1")
+                text("SELECT COUNT(*) FROM users WHERE license_is_active = true")
             ).scalar() or 0
             total_devices = conn.execute(
                 text("SELECT COUNT(*) FROM devices")
             ).scalar() or 0
             active_sessions = conn.execute(
-                text("SELECT COUNT(*) FROM usage_sessions WHERE is_active = 1")
+                text("SELECT COUNT(*) FROM usage_sessions WHERE is_active = true")
             ).scalar() or 0
 
             # Total usage session active minutes
@@ -1235,7 +1236,7 @@ function renderDashboard(d) {
   const ok = p.status==='ok';
   document.getElementById('proxy-status').innerHTML = '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><span class="status-dot '+(ok?'s-active':'s-banned')+'"></span><strong>'+(ok?'Online':'Offline')+'</strong></div>'+
     '<div style="color:var(--color-muted);line-height:1.7">Accounts: '+ (p.total_accounts||0) +' | Cookies: '+(p.has_cookies?'Yes':'No')+' | Index: '+ (p.account_index||0) +
-    (p.active_account ? ' | Active: '+p.active_account : '') +'</div>';
+    (p.has_active_account ? ' | Active: Yes' : '') +'</div>';
 
   const sess = d.recent_activity||[];
   document.getElementById('recent-sessions').innerHTML = sess.length ? 
@@ -1614,7 +1615,7 @@ async def proxy_authorize(req: Request):
                 text(
                     "SELECT id, session_number, duration_limit_seconds, "
                     "CAST(EXTRACT(EPOCH FROM (now() - started_at)) AS INTEGER) AS elapsed "
-                    "FROM usage_sessions WHERE user_id=:uid AND is_active=1 "
+                    "FROM usage_sessions WHERE user_id=:uid AND is_active=true "
                     "ORDER BY id DESC LIMIT 1"
                 ),
                 {"uid": uid},
@@ -1698,7 +1699,7 @@ async def proxy_usage(req: Request):
                 text(
                     "SELECT id, duration_limit_seconds, "
                     "CAST(EXTRACT(EPOCH FROM (now() - started_at)) AS INTEGER) AS elapsed "
-                    "FROM usage_sessions WHERE user_id=:uid AND is_active=1 "
+                    "FROM usage_sessions WHERE user_id=:uid AND is_active=true "
                     "ORDER BY id DESC LIMIT 1"
                 ),
                 {"uid": uid},
@@ -1780,9 +1781,9 @@ async def admin_ban(req: Request):
             if not cur:
                 return {"success": False, "message": "User tidak ditemukan"}
             if "banned" in body:
-                new_val = 1 if body.get("banned") else 0
+                new_val = bool(body.get("banned"))
             else:
-                new_val = 0 if cur[0] else 1
+                new_val = not cur[0]
             conn.execute(
                 text("UPDATE users SET is_banned=:b WHERE id=:u"),
                 {"b": new_val, "u": uid},
@@ -1831,7 +1832,7 @@ async def admin_grant_booster(req: Request):
             conn.execute(
                 text(
                     "UPDATE usage_sessions SET duration_limit_seconds=duration_limit_seconds+:b "
-                    "WHERE user_id=:u AND is_active=1"
+                    "WHERE user_id=:u AND is_active=true"
                 ),
                 {"b": bonus, "u": uid},
             )
@@ -2014,13 +2015,14 @@ async def admin_fuel_add(req: Request):
     if not engine:
         return {"success": False, "message": "Database tidak tersedia"}
     try:
+        from crypto_util import encrypt_secret
         with engine.begin() as conn:
             row = conn.execute(
                 text(
                     "INSERT INTO fuel_accounts (email, password, is_active, created_at) "
                     "VALUES (:email, :password, true, now()) RETURNING id"
                 ),
-                {"email": email, "password": password},
+                {"email": email, "password": encrypt_secret(password)},
             ).fetchone()
         if row is None:
             return {"success": False, "message": "Fuel account gagal dibuat"}
@@ -2280,6 +2282,8 @@ def _validate_required_secrets() -> None:
         missing.append("PROXY_SHARED_SECRET")
     if not config.KLIKQRIS_WEBHOOK_SECRET:
         missing.append("KLIKQRIS_WEBHOOK_SECRET")
+    if not os.getenv("FUEL_ENC_KEY", "").strip():
+        missing.append("FUEL_ENC_KEY")
     if missing:
         raise SystemExit(
             "FATAL: secret wajib belum diset di .env: " + ", ".join(missing)

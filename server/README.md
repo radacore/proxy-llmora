@@ -1,20 +1,21 @@
 # LLMora — Server (Bot + Webhook + Admin)
 
 Stack server: **bot Telegram**, **webhook** (aktivasi + pembayaran + halaman admin),
-dan **proxy** (di-auto-start oleh bot). Database: SQLite.
+dan **proxy** (di-auto-start oleh bot). Database: PostgreSQL (default
+`postgresql+asyncpg://localhost:5432/llmora_dev`, atur via `DATABASE_URL`).
 
 ```
 server/
 ├─ start-all.sh          # launcher (bot + webhook + proxy)
-├─ proxy.py              # proxy OpenAI-compatible (auto-start oleh bot)
-├─ client_config.py      # dipakai proxy untuk tahu alamat server
+├─ proxy.py -> ../shared/proxy.py        # symlink (sumber tunggal di shared/)
+├─ client_config.py -> ../shared/client_config.py  # symlink
 ├─ accounts.txt          # akun Zenmux (email|password)  ⚠️ RAHASIA
 └─ telegram_bot/
    ├─ main.py bot.py webhook.py services.py models.py database.py config.py messages.py
    ├─ requirements.txt
    ├─ .env / .env.example         # konfigurasi (⚠️ .env rahasia)
    ├─ admin_config.json           # rate limit global
-   └─ zenmux_bot.db*              # database runtime
+   └─ (DB: PostgreSQL via DATABASE_URL — tidak ada file DB lokal)
 ```
 
 ## 1. Persiapan

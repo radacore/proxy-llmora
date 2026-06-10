@@ -2,9 +2,8 @@
 """
 LLMora — Desktop UI (Flet 0.80+)
 
-Catatan: Ini BARU UI + logic alur (frontend). Backend (aktivasi lisensi,
-deteksi HWID asli, OAuth Google, menjalankan proxy.py) masih DI-STUB —
-ditandai dengan komentar `# TODO(backend)`.
+Backend sudah terintegrasi: aktivasi lisensi ke server, deteksi HWID,
+login Google via Playwright (proxy.py), dan proxy lokal (uvicorn thread).
 
 Alur:
   1. Activation  : username/ID Telegram + HWID (auto) + License Key -> Activate
@@ -443,10 +442,11 @@ def login_google_visible(email: str = "", password: str = "", on_log=None,
             time.sleep(1)
             if os.path.exists(profile_dir):
                 try:
-                    shutil.rmtree(profile_dir, ignore_errors=False)
-                    log("Folder profil lama dihapus untuk memancing layar setup murni.")
+                    backup_dir = f"{profile_dir}.bak.{time.strftime('%Y%m%d_%H%M%S')}"
+                    shutil.move(profile_dir, backup_dir)
+                    log(f"Profil lama dipindah ke {os.path.basename(backup_dir)} (tidak dihapus).")
                 except Exception as e:
-                    log(f"GAGAL MENGHAPUS PROFIL LAMA: {e}")
+                    log(f"GAGAL MEMINDAHKAN PROFIL LAMA: {e}")
                     pass
             
             # Start Playwright

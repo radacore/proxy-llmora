@@ -329,7 +329,7 @@ proxy ted/
 │   ├── config.py       # Konfigurasi
 │   ├── admin_auth.json # Email/password hash admin
 │   ├── admin_config.json # Global rate limit + settings
-│   └── zenmux_bot.db   # SQLite database
+│   └── (PostgreSQL via DATABASE_URL)
 │
 └── docs/
     └── FLOW_CLIENT.md  # Dokumen ini

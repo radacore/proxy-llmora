@@ -35,8 +35,8 @@ Jalankan ini untuk mengisi variabel shell (dipakai di langkah berikutnya):
 
 ```bash
 cd "/Users/rada/Desktop/proxy ted"
-export LIC=$(sqlite3 telegram_bot/zenmux_bot.db "SELECT license_key FROM users WHERE id=1;")
-export KEY=$(sqlite3 telegram_bot/zenmux_bot.db "SELECT api_key FROM users WHERE id=1;")
+export LIC=$(psql llmora_dev -tAc "SELECT license_key FROM users WHERE id=1;")
+export KEY=$(psql llmora_dev -tAc "SELECT api_key FROM users WHERE id=1;")
 echo "License : $LIC"
 echo "API Key : $KEY"
 ```
@@ -107,7 +107,7 @@ curl -s -X POST http://127.0.0.1:8080/api/activate \
 ⚠️ **Jika muncul "Maksimal 2 device"** — user sudah punya 2 device terdaftar.
 Reset dulu (lihat A6 perintah `/reset_device`) atau hapus device test via DB:
 ```bash
-sqlite3 telegram_bot/zenmux_bot.db "DELETE FROM devices WHERE label IS NULL AND user_id=1 LIMIT 1;"
+psql llmora_dev -c "DELETE FROM devices WHERE id IN (SELECT id FROM devices WHERE label IS NULL AND user_id=1 LIMIT 1);"
 ```
 
 > HWID yang kamu kirim (`TEST-HWID-001`) akan di-hash SHA256 lalu disimpan.

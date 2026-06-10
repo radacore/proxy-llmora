@@ -6,8 +6,8 @@ menjalankan **proxy lokal** yang dipakai di Cline/Roo Code/OpenCode.
 ```
 client/
 ├─ app.py                  # UI desktop
-├─ proxy.py                # proxy lokal (dijalankan oleh app.py)
-├─ client_config.py        # menentukan alamat SERVER
+├─ proxy.py -> ../shared/proxy.py  # symlink (sumber tunggal di shared/)
+├─ client_config.py -> ../shared/client_config.py  # symlink
 ├─ config.json.example     # template alamat server (opsional)
 ├─ requirements-client.txt
 └─ profile.json            # state login (dibuat otomatis, jangan dibagikan)
