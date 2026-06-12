@@ -144,6 +144,7 @@ Pastikan port `{port}` tidak terpakai dan coba lagi.
 USAGE_STATUS = """
 📊 *Status Penggunaan*
 
+*Paket*: {package_info}
 *Sesi ke-*: `{session_num}`
 *Durasi*: `{duration_used}` / `{duration_limit}`
 *Token terpakai*: `{tokens_used:,}` / `{tokens_limit:,}`

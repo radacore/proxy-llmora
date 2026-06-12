@@ -219,6 +219,8 @@ def calculate_upgrade_basic_to_pro(
     admin_fee: float,
     now: datetime,
     promo: Optional[PromoSpec] = None,
+    basic_price_per_day: float = BASIC_PRICE_PER_DAY,
+    pro_price_per_day: float = PRO_PRICE_PER_DAY,
 ) -> UpgradeResult:
     """Hitung biaya upgrade Basic->Pro dengan prorate sisa nilai Basic.
 
@@ -227,16 +229,22 @@ def calculate_upgrade_basic_to_pro(
       2. Kurangi sisa nilai Basic (kredit).
       3. Biaya upgrade 15% dihitung dari selisih SETELAH diskon.
       4. Tambahkan biaya admin (terpisah, tidak ikut diskon/bulat).
+
+    basic_price_per_day / pro_price_per_day: harga dari DB (fallback ke
+    constant jika tidak diberikan, agar backward-compatible).
     """
     if pro_days < 1:
         raise ValueError("pro_days minimal 1")
 
+    basic_hourly = basic_price_per_day / HOURS_PER_DAY
+    pro_hourly = pro_price_per_day / HOURS_PER_DAY
+
     total_basic_hours = basic_days * HOURS_PER_DAY
     used_hours = hours_between(basic_active_at, now)
     remaining_hours = max(total_basic_hours - used_hours, 0.0)
-    remaining_basic_value = remaining_hours * BASIC_HOURLY
+    remaining_basic_value = remaining_hours * basic_hourly
 
-    pro_normal = PRO_PRICE_PER_DAY * pro_days
+    pro_normal = pro_price_per_day * pro_days
     pr = apply_promo_if_eligible(pro_normal, pro_days * HOURS_PER_DAY, "pro", promo, now)
     pro_target_price = pr.price
 
@@ -244,7 +252,7 @@ def calculate_upgrade_basic_to_pro(
 
     if diff <= 0:
         # Sisa nilai Basic cukup -> konversi jadi durasi Pro, hanya bayar admin.
-        converted_pro_hours = remaining_basic_value / PRO_HOURLY
+        converted_pro_hours = remaining_basic_value / pro_hourly
         return UpgradeResult(
             payment=admin_fee,
             admin_fee=admin_fee,

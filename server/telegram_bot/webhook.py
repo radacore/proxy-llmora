@@ -638,25 +638,34 @@ async def admin_users(req: Request):
 
 
 def _read_global_rate_limit() -> int:
-    cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin_config.json")
+    engine = _get_sync_conn()
+    if not engine:
+        return 10
     try:
-        with open(cfg_path) as f:
-            return int(json.load(f).get("global_rate_limit", 10))
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT value FROM site_config WHERE key='global_rate_limit'")
+            ).fetchone()
+            return int(row[0]) if row else 10
     except Exception:
         return 10
 
 
 def _write_global_rate_limit(limit: int) -> bool:
     limit = max(1, min(9999, limit))
-    cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "admin_config.json")
+    engine = _get_sync_conn()
+    if not engine:
+        return False
     try:
-        cfg = {}
-        if os.path.exists(cfg_path):
-            with open(cfg_path) as f:
-                cfg = json.load(f)
-        cfg["global_rate_limit"] = limit
-        with open(cfg_path, "w") as f:
-            json.dump(cfg, f)
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO site_config (key, value, updated_at) "
+                    "VALUES ('global_rate_limit', :val, now()) "
+                    "ON CONFLICT (key) DO UPDATE SET value=:val, updated_at=now()"
+                ),
+                {"val": str(limit)},
+            )
         return True
     except Exception:
         return False
@@ -833,6 +842,35 @@ async def admin_stats(req: Request):
         return {"success": False, "message": f"Error: {e}"}
 
 
+@app.get("/api/admin/proxy/status")
+async def admin_proxy_status(req: Request):
+    admin_id = _check_admin(req)
+    if not admin_id:
+        return {"success": False, "message": "Unauthorized"}
+    from services import get_proxy_status
+    return {"success": True, **get_proxy_status()}
+
+
+@app.post("/api/admin/proxy/start")
+async def admin_proxy_start(req: Request):
+    admin_id = _check_admin(req)
+    if not admin_id:
+        return {"success": False, "message": "Unauthorized"}
+    from services import start_proxy
+    result = await start_proxy(config.PROXY_DEFAULT_HOST, config.PROXY_DEFAULT_PORT)
+    return result
+
+
+@app.post("/api/admin/proxy/stop")
+async def admin_proxy_stop(req: Request):
+    admin_id = _check_admin(req)
+    if not admin_id:
+        return {"success": False, "message": "Unauthorized"}
+    from services import stop_proxy
+    result = await stop_proxy()
+    return result
+
+
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_page():
     return _ADMIN_HTML
@@ -988,6 +1026,9 @@ tr:hover td{background:#fff6e8}
       <button class="nav-btn" onclick="navigate('fuel',this)">Fuel</button>
       <button class="nav-btn" onclick="navigate('models',this)">Models</button>
       <button class="nav-btn" onclick="navigate('packages',this)">Paket</button>
+      <button class="nav-btn" onclick="navigate('boosters',this)">Booster</button>
+      <button class="nav-btn" onclick="navigate('transactions',this)">Transactions</button>
+      <button class="nav-btn" onclick="navigate('active-clients',this)">Active Clients</button>
       <button class="nav-btn" onclick="navigate('tools',this)">Tools</button>
       <div class="nav-right">
         <span id="admin-email"></span>
@@ -1011,6 +1052,11 @@ tr:hover td{background:#fff6e8}
           <div class="card">
             <h3>Proxy Status</h3>
             <div id="proxy-status" style="font-size:12px">Loading...</div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <button class="btn-s" onclick="proxyAction('start')" style="background:var(--color-success)">Start</button>
+              <button class="btn-s" onclick="proxyAction('stop')" style="background:var(--color-danger)">Stop</button>
+              <span id="proxy-action-status" class="muted" style="font-size:11px;font-weight:700"></span>
+            </div>
           </div>
           <div class="card">
             <h3>Global Rate Limit (req/min)</h3>
@@ -1158,6 +1204,60 @@ tr:hover td{background:#fff6e8}
         </div>
       </div>
 
+      <div id="panel-boosters" class="hidden">
+        <div class="panel-heading">
+          <div>
+            <div class="panel-kicker">Booster management</div>
+            <div class="panel-title">Booster Packages</div>
+          </div>
+          <button class="btn-s" onclick="loadBoosters()">&#8635; Refresh Booster</button>
+        </div>
+        <div class="card">
+          <h3>Tambah Booster</h3>
+          <div class="form-grid">
+            <label><span class="field-label">Name</span><input id="booster-name" placeholder="Paket Hemat"></label>
+            <label><span class="field-label">Type</span><select id="booster-type"><option value="satuan">satuan</option><option value="daily">daily</option><option value="weekly">weekly</option></select></label>
+            <label><span class="field-label">Price (Rp)</span><input id="booster-price" type="number" min="0" step="1000" placeholder="50000"></label>
+            <label><span class="field-label">Duration (days)</span><input id="booster-duration" type="number" min="0" placeholder="7"></label>
+            <label><span class="field-label">Token Bonus %</span><input id="booster-bonus" type="number" min="0" max="100" step="1" placeholder="10"></label>
+            <label><span class="field-label">Description</span><input id="booster-desc" placeholder="Deskripsi opsional"></label>
+          </div>
+          <div class="form-actions"><button class="btn" onclick="createBooster()">Create Booster</button><span id="booster-msg" class="msg-line"></span></div>
+        </div>
+        <div class="card">
+          <h3>Daftar Booster</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Type</th><th>Price</th><th>Duration</th><th>Bonus</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="booster-tbody"><tr><td colspan="8">Loading...</td></tr></tbody></table></div>
+        </div>
+      </div>
+
+      <div id="panel-transactions" class="hidden">
+        <div class="panel-heading">
+          <div>
+            <div class="panel-kicker">Payment history</div>
+            <div class="panel-title">Transactions</div>
+          </div>
+          <button class="btn-s" onclick="loadTransactions()">&#8635; Refresh</button>
+        </div>
+        <div class="card">
+          <h3>Riwayat Transaksi (100 terakhir)</h3>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>User</th><th>Reference</th><th>Package</th><th>Amount</th><th>Gateway</th><th>Status</th><th>Created</th><th>Paid</th></tr></thead><tbody id="txn-tbody"><tr><td colspan="9">Loading...</td></tr></tbody></table></div>
+        </div>
+      </div>
+
+      <div id="panel-active-clients" class="hidden">
+        <div class="panel-heading">
+          <div>
+            <div class="panel-kicker">Live connections</div>
+            <div class="panel-title">Active Clients</div>
+          </div>
+          <button class="btn-s" onclick="loadActiveClients()">&#8635; Refresh</button>
+        </div>
+        <div class="card">
+          <h3>Client Terkoneksi</h3>
+          <div class="table-wrap"><table><thead><tr><th>User</th><th>Tier</th><th>Sisa Waktu</th><th>Session</th><th>Rate Limit</th><th>Last Auth</th></tr></thead><tbody id="active-clients-tbody"><tr><td colspan="6">Loading...</td></tr></tbody></table></div>
+        </div>
+      </div>
+
       <div id="panel-tools" class="hidden">
         <div class="panel-heading">
           <div>
@@ -1188,7 +1288,7 @@ tr:hover td{background:#fff6e8}
 
 <script>
 let TOKEN = '';
-const LOADERS = {promo:loadPromos,fuel:loadFuel,models:loadModels,packages:loadPackages,tools:loadTools};
+const LOADERS = {promo:loadPromos,fuel:loadFuel,models:loadModels,packages:loadPackages,boosters:loadBoosters,transactions:loadTransactions,'active-clients':loadActiveClients,tools:loadTools};
 
 function esc(v) { return String(v ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function val(id) { return document.getElementById(id).value.trim(); }
@@ -1312,6 +1412,17 @@ async function saveGlobalRate() {
     document.getElementById('grl-status').textContent = r.success ? 'Saved' : 'Failed';
     if (r.success) setTimeout(()=>document.getElementById('grl-status').textContent='',2000);
   } catch(e) { document.getElementById('grl-status').textContent='Error'; }
+}
+
+async function proxyAction(action) {
+  const el = document.getElementById('proxy-action-status');
+  el.textContent = action === 'start' ? 'Starting...' : 'Stopping...';
+  try {
+    const r = await apiFetch('/api/admin/proxy/' + action, {method: 'POST'});
+    el.textContent = r.success ? (action === 'start' ? 'Started' : 'Stopped') : (r.error || r.message || 'Failed');
+    if (r.success) setTimeout(() => el.textContent = '', 2000);
+    refreshAll();
+  } catch(e) { el.textContent = 'Error'; }
 }
 
 async function loadPromos(){
@@ -1456,6 +1567,74 @@ async function updatePackage(tier){
   try{ const r=await apiFetch('/api/admin/package-update',{body:{tier:tier,price_per_day:price}});
     if(!r.success) panelMsg('packages-msg',r.message||'Gagal update paket',false); else { panelMsg('packages-msg','Paket updated',true); loadPackages(); }
   }catch(e){ panelMsg('packages-msg','Error: '+e.message,false); }
+}
+
+async function loadBoosters(){
+  showErr('err-msg',''); panelMsg('booster-msg','Loading...',true);
+  try{
+    const d=await apiFetch('/api/admin/boosters');
+    if(!d.success){ panelMsg('booster-msg',d.message||'Gagal load booster',false); return; }
+    const boosters=d.boosters||[];
+    document.getElementById('booster-tbody').innerHTML = boosters.length ? boosters.map(b=>{
+      const toggle='<button class="mini '+(b.is_active?'b-warn':'b-ok')+'" onclick="toggleBooster('+b.id+','+(!b.is_active)+')">'+(b.is_active?'Disable':'Enable')+'</button>';
+      const del='<button class="mini b-red" onclick="deleteBooster('+b.id+')">Delete</button>';
+      return '<tr><td>'+esc(b.id)+'</td><td><strong>'+esc(b.name)+'</strong><div class="muted">'+esc(b.description||'')+'</div></td><td>'+esc(b.type)+'</td><td>Rp'+Number(b.price||0).toLocaleString()+'</td><td>'+esc(b.duration_days||0)+' hari</td><td>'+esc(b.token_bonus_pct||0)+'%</td><td><span class="status-dot '+(b.is_active?'s-active':'s-inactive')+'"></span>'+(b.is_active?'Active':'Inactive')+'</td><td>'+toggle+' '+del+'</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="muted">Belum ada booster</td></tr>';
+    panelMsg('booster-msg',boosters.length+' booster loaded',true);
+  }catch(e){ panelMsg('booster-msg','Error: '+e.message,false); }
+}
+
+async function createBooster(){
+  const name=val('booster-name'); const btype=val('booster-type');
+  const price=parseFloat(val('booster-price')); const dur=parseInt(val('booster-duration'));
+  const bonus=parseFloat(val('booster-bonus')); const desc=val('booster-desc');
+  if(!name){ panelMsg('booster-msg','Name wajib diisi',false); return; }
+  if(isNaN(price)){ panelMsg('booster-msg','Price harus angka',false); return; }
+  const body={name:name,type:btype,price:price,duration_days:dur||0,token_bonus_pct:bonus||0,description:desc};
+  try{ const r=await apiFetch('/api/admin/booster-add',{body});
+    if(!r.success) panelMsg('booster-msg',r.message||'Gagal membuat booster',false); else { panelMsg('booster-msg','Booster dibuat: '+r.name,true); loadBoosters(); }
+  }catch(e){ panelMsg('booster-msg','Error: '+e.message,false); }
+}
+
+async function toggleBooster(id,enabled){
+  try{ const r=await apiFetch('/api/admin/booster-toggle',{body:{id:id,enabled:enabled}});
+    if(!r.success) panelMsg('booster-msg',r.message||'Gagal toggle booster',false); else { panelMsg('booster-msg','Booster updated',true); loadBoosters(); }
+  }catch(e){ panelMsg('booster-msg','Error: '+e.message,false); }
+}
+
+async function deleteBooster(id){
+  if(!confirm('Hapus booster #'+id+'?')) return;
+  try{ const r=await apiFetch('/api/admin/booster-delete',{body:{id:id}});
+    if(!r.success) panelMsg('booster-msg',r.message||'Gagal hapus booster',false); else { panelMsg('booster-msg','Booster deleted',true); loadBoosters(); }
+  }catch(e){ panelMsg('booster-msg','Error: '+e.message,false); }
+}
+
+async function loadTransactions(){
+  showErr('err-msg','');
+  try{
+    const d=await apiFetch('/api/admin/transactions');
+    if(!d.success){ showMsg('tools-msg',d.message||'Gagal load transaksi','#e11d48'); return; }
+    const txns=d.transactions||[];
+    document.getElementById('txn-tbody').innerHTML = txns.length ? txns.map(t=>{
+      const status=t.status==='paid'?'<span style="color:#10b981;font-weight:700">Paid</span>':t.status==='pending'?'<span style="color:#f59e0b;font-weight:700">Pending</span>':'<span style="color:#e11d48;font-weight:700">'+esc(t.status)+'</span>';
+      return '<tr><td>'+esc(t.id)+'</td><td>'+esc(t.telegram_username||t.user_id)+'</td><td><code>'+esc(t.reference)+'</code></td><td>'+esc(t.package_name)+'</td><td>Rp'+Number(t.amount||0).toLocaleString()+'</td><td>'+esc(t.gateway||'-')+'</td><td>'+status+'</td><td>'+esc(t.created_at||'-')+'</td><td>'+esc(t.paid_at||'-')+'</td></tr>';
+    }).join('') : '<tr><td colspan="9" class="muted">Belum ada transaksi</td></tr>';
+  }catch(e){ showMsg('tools-msg','Error: '+e.message,'#e11d48'); }
+}
+
+async function loadActiveClients(){
+  showErr('err-msg','');
+  try{
+    const d=await apiFetch('/api/admin/active-clients');
+    if(!d.success){ showMsg('tools-msg',d.message||'Gagal load clients','#e11d48'); return; }
+    const clients=d.clients||[];
+    function fmtTime(s){if(s<=0)return'00:00:00';const h=Math.floor(s/3600);const m=Math.floor((s%3600)/60);const sec=s%60;return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');}
+    document.getElementById('active-clients-tbody').innerHTML = clients.length ? clients.map(c=>{
+      const tierBadge=c.tier&&c.tier!=='-'?'<span style="background:#10b981;color:#fff;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700">'+esc(c.tier.toUpperCase())+'</span>':'<span class="muted">-</span>';
+      const pkgRem=c.package_remaining>0?'<span style="color:#10b981">'+fmtTime(c.package_remaining)+'</span>':'<span class="muted">-</span>';
+      return '<tr><td>'+esc(c.username||c.user_id)+'</td><td>'+tierBadge+'</td><td>'+fmtTime(c.remaining_seconds)+'</td><td>#'+esc(c.session_number)+'</td><td>'+esc(c.rate_limit)+'/min</td><td>'+esc(c.started_at||'-')+'</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="muted">Tidak ada client terkoneksi</td></tr>';
+  }catch(e){ showMsg('tools-msg','Error: '+e.message,'#e11d48'); }
 }
 
 function loadTools(){ showErr('err-msg',''); showMsg('tools-msg',''); }
@@ -2141,6 +2320,132 @@ async def admin_model_toggle(req: Request):
         return {"success": False, "message": f"Error: {e}"}
 
 
+@app.get("/api/admin/boosters")
+async def admin_boosters(req: Request):
+    if not _check_admin(req):
+        return {"success": False, "message": "Unauthorized"}
+    engine = _get_sync_conn()
+    if not engine:
+        return {"success": False, "message": "Database tidak tersedia"}
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT id, name, description, price, type, duration_days, "
+                    "token_bonus_pct, is_active FROM booster_packages ORDER BY id"
+                )
+            ).mappings().all()
+        return {"success": True, "boosters": [dict(row) for row in rows]}
+    except Exception as e:
+        logger.error("admin_boosters error: %s", e)
+        return {"success": False, "message": f"Error: {e}"}
+
+
+@app.post("/api/admin/booster-add")
+async def admin_booster_add(req: Request):
+    if not _check_admin(req):
+        return {"success": False, "message": "Unauthorized"}
+    try:
+        body = await req.json()
+    except Exception:
+        return {"success": False, "message": "Invalid JSON"}
+    name = (body.get("name") or "").strip()
+    description = (body.get("description") or "").strip()
+    btype = (body.get("type") or "satuan").strip().lower()
+    if not name:
+        return {"success": False, "message": "name wajib diisi"}
+    if btype not in ("satuan", "daily", "weekly"):
+        return {"success": False, "message": "type harus satuan/daily/weekly"}
+    try:
+        price = float(body.get("price", 0))
+        duration_days = int(body.get("duration_days", 0))
+        token_bonus_pct = float(body.get("token_bonus_pct", 0))
+    except (TypeError, ValueError):
+        return {"success": False, "message": "price, duration_days, token_bonus_pct harus angka"}
+    engine = _get_sync_conn()
+    if not engine:
+        return {"success": False, "message": "Database tidak tersedia"}
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    "INSERT INTO booster_packages (name, description, price, type, "
+                    "duration_days, token_bonus_pct, is_active, created_at) "
+                    "VALUES (:name, :desc, :price, :type, :dur, :bonus, true, now()) "
+                    "RETURNING id"
+                ),
+                {"name": name, "desc": description, "price": price,
+                 "type": btype, "dur": duration_days, "bonus": token_bonus_pct},
+            ).fetchone()
+        if row is None:
+            return {"success": False, "message": "Booster gagal dibuat"}
+        return {"success": True, "id": row[0], "name": name}
+    except Exception as e:
+        logger.error("admin_booster_add error: %s", e)
+        return {"success": False, "message": f"Error: {e}"}
+
+
+@app.post("/api/admin/booster-toggle")
+async def admin_booster_toggle(req: Request):
+    if not _check_admin(req):
+        return {"success": False, "message": "Unauthorized"}
+    try:
+        body = await req.json()
+    except Exception:
+        return {"success": False, "message": "Invalid JSON"}
+    try:
+        booster_id = int(body.get("id"))
+    except (TypeError, ValueError):
+        return {"success": False, "message": "id harus angka"}
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        return {"success": False, "message": "enabled harus boolean"}
+    engine = _get_sync_conn()
+    if not engine:
+        return {"success": False, "message": "Database tidak tersedia"}
+    try:
+        with engine.begin() as conn:
+            result = conn.execute(
+                text("UPDATE booster_packages SET is_active=:active WHERE id=:id"),
+                {"active": enabled, "id": booster_id},
+            )
+        if result.rowcount == 0:
+            return {"success": False, "message": "Booster tidak ditemukan"}
+        return {"success": True, "id": booster_id, "is_active": enabled}
+    except Exception as e:
+        logger.error("admin_booster_toggle error: %s", e)
+        return {"success": False, "message": f"Error: {e}"}
+
+
+@app.post("/api/admin/booster-delete")
+async def admin_booster_delete(req: Request):
+    if not _check_admin(req):
+        return {"success": False, "message": "Unauthorized"}
+    try:
+        body = await req.json()
+    except Exception:
+        return {"success": False, "message": "Invalid JSON"}
+    try:
+        booster_id = int(body.get("id"))
+    except (TypeError, ValueError):
+        return {"success": False, "message": "id harus angka"}
+    engine = _get_sync_conn()
+    if not engine:
+        return {"success": False, "message": "Database tidak tersedia"}
+    try:
+        with engine.begin() as conn:
+            result = conn.execute(
+                text("DELETE FROM booster_packages WHERE id=:id"),
+                {"id": booster_id},
+            )
+        if result.rowcount == 0:
+            return {"success": False, "message": "Booster tidak ditemukan"}
+        return {"success": True, "deleted": result.rowcount}
+    except Exception as e:
+        logger.error("admin_booster_delete error: %s", e)
+        return {"success": False, "message": f"Error: {e}"}
+
+
 @app.get("/api/admin/packages")
 async def admin_packages(req: Request):
     if not _check_admin(req):
@@ -2215,6 +2520,82 @@ async def admin_limits(req: Request):
         return {"success": False, "message": f"Error: {e}"}
 
 
+@app.get("/api/admin/transactions")
+async def admin_transactions(req: Request):
+    if not _check_admin(req):
+        return {"success": False, "message": "Unauthorized"}
+    engine = _get_sync_conn()
+    if not engine:
+        return {"success": False, "message": "Database tidak tersedia"}
+    try:
+        with engine.begin() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT t.id, t.user_id, u.telegram_username, t.reference, "
+                    "t.package_name, t.amount, t.gateway, t.status, "
+                    "t.created_at, t.paid_at "
+                    "FROM transactions t "
+                    "LEFT JOIN users u ON t.user_id = u.id "
+                    "ORDER BY t.id DESC LIMIT 100"
+                )
+            ).mappings().all()
+        return {"success": True, "transactions": [dict(row) for row in rows]}
+    except Exception as e:
+        logger.error("admin_transactions error: %s", e)
+        return {"success": False, "message": f"Error: {e}"}
+
+
+@app.get("/api/admin/active-clients")
+async def admin_active_clients(req: Request):
+    if not _check_admin(req):
+        return {"success": False, "message": "Unauthorized"}
+    engine = _get_sync_conn()
+    if not engine:
+        return {"success": False, "message": "Database tidak tersedia"}
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT u.id, u.telegram_username, u.api_key, "
+                    "s.session_number, s.duration_limit_seconds, "
+                    "CAST(EXTRACT(EPOCH FROM (now() - s.started_at)) AS INTEGER) AS elapsed, "
+                    "s.started_at, "
+                    "COALESCE(po.tier, '-') AS tier, "
+                    "u.rate_limit_per_minute, "
+                    "CASE WHEN po.id IS NOT NULL THEN "
+                    "  CAST(EXTRACT(EPOCH FROM (po.expires_at - now())) AS INTEGER) "
+                    "ELSE 0 END AS package_remaining "
+                    "FROM usage_sessions s "
+                    "JOIN users u ON s.user_id = u.id "
+                    "LEFT JOIN package_orders po ON po.user_id = u.id "
+                    "  AND po.status = 'active' AND po.expires_at > now() "
+                    "WHERE s.is_active = true "
+                    "ORDER BY s.started_at DESC"
+                )
+            ).fetchall()
+        clients = []
+        for r in rows:
+            dur = r[4] or 0
+            elapsed = r[5] or 0
+            remaining = max(0, dur - elapsed)
+            clients.append({
+                "user_id": r[0],
+                "username": r[1] or "",
+                "has_api_key": bool(r[2]),
+                "session_number": r[3],
+                "duration_seconds": dur,
+                "remaining_seconds": remaining,
+                "started_at": str(r[6]) if r[6] else "",
+                "tier": r[7],
+                "rate_limit": r[8] or 10,
+                "package_remaining": r[9] or 0,
+            })
+        return {"success": True, "clients": clients}
+    except Exception as e:
+        logger.error("admin_active_clients error: %s", e)
+        return {"success": False, "message": f"Error: {e}"}
+
+
 @app.post("/api/admin/force-pay")
 async def admin_force_pay(req: Request):
     if not _check_admin(req):
@@ -2270,7 +2651,14 @@ async def admin_reset_device(req: Request):
     try:
         with engine.begin() as conn:
             result = conn.execute(text("DELETE FROM devices WHERE user_id=:uid"), {"uid": user_id})
-        return {"success": True, "user_id": user_id, "deleted": result.rowcount}
+        logger.warning(
+            "ADMIN RESET DEVICE: user_id=%d, deleted=%d devices (bypasses 2x/week limit)",
+            user_id, result.rowcount,
+        )
+        return {
+            "success": True, "user_id": user_id, "deleted": result.rowcount,
+            "note": "Admin reset bypass limit 2x/minggu",
+        }
     except Exception as e:
         logger.error("admin_reset_device error: %s", e)
         return {"success": False, "message": f"Error: {e}"}

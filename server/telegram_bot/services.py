@@ -342,6 +342,27 @@ async def get_user_usage_summary(user_id: int, db: AsyncSession) -> dict:
         dur_jam = session.duration_limit_seconds // 3600
         next_tier_text = f"{dur_jam}j (maks)"
 
+    order_result = await db.execute(
+        select(PackageOrder)
+        .where(
+            PackageOrder.user_id == user_id,
+            PackageOrder.status == "active",
+            PackageOrder.expires_at > func.now(),
+        )
+        .order_by(PackageOrder.id.desc())
+        .limit(1)
+    )
+    active_order = order_result.scalar_one_or_none()
+    package_tier = active_order.tier if active_order else None
+    package_remaining_seconds = 0
+    if active_order and active_order.expires_at:
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        exp = active_order.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        package_remaining_seconds = max(0, int((exp - now).total_seconds()))
+
     return {
         "session_num": session.session_number,
         "session_marker": get_session_marker(session.session_number),
@@ -352,6 +373,8 @@ async def get_user_usage_summary(user_id: int, db: AsyncSession) -> dict:
         "duration_limit": duration_limit,
         "active_boosters": booster_count.scalar() or 0,
         "next_tier_text": next_tier_text,
+        "package_tier": package_tier,
+        "package_remaining_seconds": package_remaining_seconds,
     }
 
 
@@ -914,6 +937,10 @@ async def quote_upgrade(user_id: int, pro_days: int, promo_code: str, db: AsyncS
         return {"success": False, "reason": "invalid_days"}
 
     promo = await get_promo_by_code(promo_code, db) if promo_code else None
+    basic_pkg = await get_donate_package("basic", db)
+    pro_pkg = await get_donate_package("pro", db)
+    basic_price = basic_pkg.price_per_day if basic_pkg else billing.BASIC_PRICE_PER_DAY
+    pro_price = pro_pkg.price_per_day if pro_pkg else billing.PRO_PRICE_PER_DAY
     result = billing.calculate_upgrade_basic_to_pro(
         basic_days=order.days,
         basic_active_at=order.active_at,
@@ -921,6 +948,8 @@ async def quote_upgrade(user_id: int, pro_days: int, promo_code: str, db: AsyncS
         admin_fee=config.ADMIN_FEE,
         now=_utcnow(),
         promo=_promo_to_spec(promo),
+        basic_price_per_day=basic_price,
+        pro_price_per_day=pro_price,
     )
     return {
         "success": True,

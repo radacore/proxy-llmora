@@ -1814,6 +1814,26 @@ def _server_post(path: str, body: dict) -> Optional[dict]:
 _RL_HITS: Dict[str, List[float]] = {}
 _RL_LOCK = threading.Lock()
 
+# Cache license info dari server (di-update oleh middleware auth)
+_LICENSE_INFO: Dict[str, object] = {
+    "remaining_seconds": 0,
+    "tier": None,
+    "rate_limit_per_minute": 10,
+    "session_number": 0,
+    "duration_seconds": 0,
+}
+_LICENSE_INFO_LOCK = threading.Lock()
+
+
+def _update_license_info(info: dict) -> None:
+    """Simpan data authorize terbaru agar bisa diakses /license-info."""
+    with _LICENSE_INFO_LOCK:
+        _LICENSE_INFO["remaining_seconds"] = info.get("remaining_seconds", 0)
+        _LICENSE_INFO["tier"] = info.get("tier")
+        _LICENSE_INFO["rate_limit_per_minute"] = info.get("rate_limit_per_minute", 10)
+        _LICENSE_INFO["session_number"] = info.get("session_number", 0)
+        _LICENSE_INFO["duration_seconds"] = info.get("duration_seconds", 0)
+
 
 def _rate_ok(key: str, rpm: int) -> bool:
     """True kalau request masih di bawah batas rpm (per 60 detik)."""
@@ -1857,6 +1877,8 @@ async def _auth_limit_mw(request: Request, call_next):
     if not _rate_ok(api_key, rpm):
         return error_response(429, f"Batas {rpm} request/menit terlampaui", "rate_limit_error")
 
+    _update_license_info(info)
+
     request.state.api_key = api_key
     request.state.hwid = hwid
     return await call_next(request)
@@ -1865,7 +1887,6 @@ async def _auth_limit_mw(request: Request, call_next):
 @app.get("/health")
 async def health():
     with COOKIES_LOCK:
-        # Jangan bocorkan email akun aktif ke endpoint publik — cukup boolean.
         has_active = ACTIVE_ACCOUNT is not None
         idx = ACCOUNT_INDEX
     return {
@@ -1875,6 +1896,12 @@ async def health():
         "account_index": idx,
         "total_accounts": len(ACCOUNTS),
     }
+
+
+@app.get("/license-info")
+async def license_info():
+    with _LICENSE_INFO_LOCK:
+        return dict(_LICENSE_INFO)
 
 
 @app.get("/v1/models")

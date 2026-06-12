@@ -1754,17 +1754,25 @@ class LLMoraApp:
     # --------------------------------------------------------
     def _countdown(self):
         total = DEFAULT_USAGE_SECONDS
+        poll_counter = 0
         while not self._timer_stop.is_set() and self.remaining > 0:
             self.clock_text.value = self._fmt_time(self.remaining)
-            # Semakin waktu berkurang → ring semakin kosong (penuh → habis)
             self.ring.value = (self.remaining / total) if total else 0
             self._safe_update()
             time.sleep(1)
             self.remaining -= 1
+            poll_counter += 1
+
+            if poll_counter >= 10:
+                poll_counter = 0
+                synced = self._fetch_license_info()
+                if synced is not None:
+                    self.remaining = synced
+                    total = max(total, synced)
 
         if self.remaining <= 0:
             self.clock_text.value  = "00:00:00"
-            self.ring.value        = 0          # ring kosong saat waktu habis
+            self.ring.value        = 0
             self.status_text.value = "Waktu pemakaian habis"
             self.status_text.color = C_ERR
 
@@ -1777,6 +1785,27 @@ class LLMoraApp:
                 self._log(f"Gagal menghentikan server: {ex}", C_ERR)
             self._set_connect_btn("Connect", ft.Icons.PLAY_ARROW, "success")
             self._safe_update()
+
+    def _fetch_license_info(self):
+        import urllib.request, urllib.error
+        host = self.proxy_host or DEFAULT_PROXY_HOST
+        try:
+            port = int(self.proxy_port or DEFAULT_PROXY_PORT)
+        except ValueError:
+            port = int(DEFAULT_PROXY_PORT)
+        url = f"http://{host}:{port}/license-info"
+        try:
+            req = urllib.request.Request(url, method="GET")
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode())
+            rem = int(data.get("remaining_seconds") or 0)
+            tier = data.get("tier")
+            rpm = int(data.get("rate_limit_per_minute") or 10)
+            if tier:
+                self._log(f"Sync: {tier.upper()} | sisa {self._fmt_time(rem)} | {rpm} rpm", C_MUTED)
+            return rem
+        except Exception:
+            return None
 
     # --------------------------------------------------------
     #  Util
